@@ -3,6 +3,7 @@
 Usage (from the repository root, after bash build.sh):
     python3 tools/run_frdm2012_shapes.py --zmax 20 --measured --jobs 4
     python3 tools/run_frdm2012_shapes.py --zmin 82 --zmax 82 --no-zpe
+    python3 tools/run_frdm2012_shapes.py --list data/comparison_nuclei.txt --jobs 4
 
 For each nucleus of data/frdm2012_table.dat in the range, an input file with the table's
 shape (gamma = 0) is written to the work directory, main.exe is run there, and E_mac,
@@ -97,6 +98,7 @@ def main():
     ap.add_argument("--zmax", type=int, default=200)
     ap.add_argument("--nmin", type=int, default=0)
     ap.add_argument("--nmax", type=int, default=300)
+    ap.add_argument("--list", help="file with one 'Z N' per line; only these nuclei are computed")
     ap.add_argument("--measured", action="store_true", help="only nuclei with a measured mass")
     ap.add_argument("--no-zpe", dest="zpe", action="store_false", help="without the zero-point energy")
     ap.add_argument("--pairing", default="LN")
@@ -120,8 +122,13 @@ def main():
             f.write("# energies in MeV; M_th_FL and M_th from the FRDM2012 table, M_exp from AME2003\n")
             f.write(HEADER)
 
+    wanted = None
+    if args.list:
+        with open(args.list) as f:
+            wanted = {(int(l.split()[0]), int(l.split()[1])) for l in f if l.strip() and not l.startswith("#")}
     todo = [r for r in read_table(args.table)
-            if args.zmin <= r["Z"] <= args.zmax and args.nmin <= r["N"] <= args.nmax
+            if (wanted is None or (r["Z"], r["N"]) in wanted)
+            and args.zmin <= r["Z"] <= args.zmax and args.nmin <= r["N"] <= args.nmax
             and (not args.measured or not math.isnan(r["M_exp"])) and (r["Z"], r["N"]) not in done]
     print("%d nuclei to compute" % len(todo))
     with ThreadPoolExecutor(max_workers=args.jobs) as pool, open(args.out, "a") as f:
