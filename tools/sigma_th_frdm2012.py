@@ -51,7 +51,7 @@ ax.scatter(A[m&sgl], e[m&sgl], s=26, facecolors='white', edgecolors='#1a7f37', l
 ax.scatter(A[m&dbl], e[m&dbl], s=110, marker='*', c='#bf8700', edgecolors='k', linewidths=0.5, label='二重魔法核', zorder=4)
 el = {8:'O',20:'Ca',28:'Ni',50:'Sn',82:'Pb'}
 for i in np.where(m&dbl)[0]:
-    off = {16:(-15,-45),40:(-25,50),48:(30,-45),56:(35,40),132:(0,-35),208:(0,-35)}.get(int(A[i]),(0,-30))
+    off = {16:(-15,-45),40:(-25,50),48:(30,-45),56:(35,40),100:(30,40),132:(0,-35),208:(0,-35)}.get(int(A[i]),(0,-30))
     ax.annotate(r'$^{%d}$%s'%(A[i],el.get(Z[i],'')),(A[i],e[i]),xytext=off,textcoords='offset points',ha='center',va='center',fontsize=10,color='#7d4e00',
                 bbox=dict(boxstyle='round,pad=0.15',fc='white',ec='none',alpha=0.85),arrowprops=dict(arrowstyle='-',color='#7d4e00',lw=0.8),zorder=5)
 ax.scatter(A[oonz], e[oonz], s=22, marker='x', c='#d1242f', label='奇奇 N = Z 核')
