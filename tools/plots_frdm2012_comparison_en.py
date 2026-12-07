@@ -1,6 +1,7 @@
 """All comparison figures (English labels); isotopic chains (same Z) are joined by lines."""
 import sys, numpy as np, matplotlib
 matplotlib.use('Agg'); import matplotlib.pyplot as plt
+plt.rcParams.update({'axes.titlesize':18,'axes.labelsize':18,'legend.fontsize':18,'xtick.labelsize':16,'ytick.labelsize':16})
 res, tab, emac, outdir = sys.argv[1:5]
 T = {}
 for l in open(tab):
@@ -33,7 +34,7 @@ el = {8:'O',20:'Ca',28:'Ni',50:'Sn',82:'Pb'}
 rms = lambda x: np.sqrt(np.mean(x**2))
 
 def fig(e, ylab, title, fn, offs, legend_loc='upper right'):
-    f, ax = plt.subplots(figsize=(8,4.5)); ax.axhline(0, color='gray', lw=0.8)
+    f, ax = plt.subplots(figsize=(12,8.5)); ax.axhline(0, color='gray', lw=0.8)
     first = True
     for z in np.unique(Z):
         m = (Z == z) & ~oonz
@@ -45,11 +46,11 @@ def fig(e, ylab, title, fn, offs, legend_loc='upper right'):
     ax.scatter(A[dbl], e[dbl], s=110, marker='*', c='#bf8700', edgecolors='k', linewidths=0.5, label='doubly magic', zorder=4)
     for i in np.where(dbl)[0]:
         ax.annotate(r'$^{%d}$%s' % (A[i], el.get(Z[i], '')), (A[i], e[i]), xytext=offs.get(int(A[i]), (0,-30)), textcoords='offset points',
-                    ha='center', va='center', fontsize=10, color='#7d4e00', bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=0.85),
+                    ha='center', va='center', fontsize=16, color='#7d4e00', bbox=dict(boxstyle='round,pad=0.15', fc='white', ec='none', alpha=0.85),
                     arrowprops=dict(arrowstyle='-', color='#7d4e00', lw=0.8), zorder=5)
     ax.scatter(A[oonz], e[oonz], s=22, marker='x', c='#d1242f', label='odd-odd N = Z', zorder=4)
-    ax.set_xlabel('Mass number A'); ax.set_ylabel(ylab); ax.set_title(title, fontsize=11)
-    ax.legend(fontsize=8, loc=legend_loc); ax.grid(alpha=0.3); f.tight_layout(); f.savefig(outdir+'/'+fn, dpi=200); plt.close(f)
+    ax.set_xlabel('Mass number A'); ax.set_ylabel(ylab); ax.set_title(title, fontsize=18)
+    ax.legend(fontsize=18, loc='upper center', bbox_to_anchor=(0.5, -0.14), ncol=2, markerscale=1.8, frameon=False); ax.grid(alpha=0.3); f.tight_layout(); f.savefig(outdir+'/'+fn, dpi=200); plt.close(f)
 
 off1 = {16:(-5,40),40:(-25,-45),48:(5,45),56:(30,-40),100:(0,-35),132:(0,-35),208:(0,-35)}
 m = ~oonz
