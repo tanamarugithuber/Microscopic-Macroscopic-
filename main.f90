@@ -17,6 +17,12 @@ program main
     ! final result is given at the minimum. search_method = 'pattern' (default) minimises in
     ! (eps2, eps3, eps4, eps6) on a lattice of step d_eps by a pattern search from several
     ! starting points, as FRDM2012 (Sec. 3, step 3); 'grid' scans the (eps2, eps4) grid.
+    ! With gamma_corr = .true. the effect of axial asymmetry is added as in FRDM2012 (Sec. 3,
+    ! steps 2 and 4): E_pot is minimised in (eps2, eps4, gamma) with eps3 = eps6 = 0 by a pattern
+    ! search (step d_eps, d_gamma_deg for gamma, 0 <= eps2, 0 <= gamma <= 60 deg). If the lowest
+    ! axially asymmetric minimum (0 < gamma < 60 deg) is below E_pot of the axially symmetric
+    ! ground state (eps2, eps3, eps4, eps6), the difference dE_gamma < 0 is added to E_s+p and M_th.
+    ! The listed shape stays the axially symmetric one, as in the FRDM2012 table.
     ! With zpe = .true. (default) the zero-point energy is added at the final shape: E_pot is
     ! computed at eps2 +- 0.05, 0.10, 0.15 (and gamma +- 5, 10, 15 deg when eps2 >= 0.17) and the
     ! stiffness C is fitted by a least-squares parabola. For eps2 < 0.17, E_0,gamma = E_0,eps2.
@@ -37,6 +43,10 @@ program main
     !   d_eps, d_eps_start   : final and first step of the pattern search
     !   d_eps2, d_eps4       : steps of the 'grid' search
     !   n_gh_search          : Gauss-Hermite points during the search (0: same as n_gh)
+    !   gamma_corr           : axial-asymmetry correction dE_gamma (default .false.; it costs a
+    !                          pattern search in (eps2, eps4, gamma), typically 100-300 shapes)
+    !   d_gamma_deg          : final gamma step of that search in degree (default 2.5, as FRDM2012;
+    !                          the first step is d_gamma_deg * d_eps_start / d_eps)
     !   zpe                  : add the zero-point energy (6 or 12 more shapes)
     !---------------------------
     ! 【日本語での説明】
@@ -80,31 +90,40 @@ program main
     !   d_eps, d_eps_start : パターン探索の最後と最初の刻み
     !   d_eps2, d_eps4     : 'grid' の刻み
     !   n_gh_search : 探索中の Gauss-Hermite 点数 (0 なら n_gh と同じ)
+    !   gamma_corr  : 軸非対称の補正 dE_gamma を足すか (既定 .false.). FRDM2012 3 章の手順 2, 4 と同じく,
+    !                 eps3 = eps6 = 0 として (eps2, eps4, gamma) でパターン探索し, 軸非対称な極小
+    !                 (0 < gamma < 60 度) が軸対称の基底状態 (eps2, eps3, eps4, eps6) より低ければ,
+    !                 その差 dE_gamma (< 0) を E_s+p と M_th に足す. 出力する形は軸対称のまま (表と同じ).
+    !   d_gamma_deg : そのときの gamma の最後の刻み [度] (既定 2.5, FRDM2012 と同じ)
     !   zpe         : 零点エネルギーを足すか (形状を 6 点または 12 点余分に計算する)
     integer :: Z = 82, N = 126, n_gh = 44, n_times = 3, n_gh_search = 0
     real(dp) :: eps2 = 0.0_dp, gamma_deg = 0.0_dp, eps4 = 0.0_dp, eps6 = 0.0_dp, h = 0.5_dp
     real(dp) :: eps1 = 0.0_dp, eps3 = 0.0_dp
     character(8) :: pairing = 'LN'
     logical :: use_grid = .false., search = .false., zpe = .true.
-    logical :: make_table = .false.
+    logical :: make_table = .false., gamma_corr = .false.
     ! data_table の作成 
     integer :: t1, t2, t_rate, t_max, diff
     character(8) :: search_method = 'pattern'
     real(dp) :: eps2_min = -0.30_dp, eps2_max = 0.45_dp, d_eps2 = 0.05_dp
     real(dp) :: eps4_min = -0.12_dp, eps4_max = 0.12_dp, d_eps4 = 0.04_dp
     real(dp) :: eps3_max = 0.20_dp, eps6_min = -0.08_dp, eps6_max = 0.08_dp
-    real(dp) :: d_eps = 0.01_dp, d_eps_start = 0.04_dp
+    real(dp) :: d_eps = 0.01_dp, d_eps_start = 0.04_dp, d_gamma_deg = 2.5_dp
+    ! gamma_tri, e_tri: lowest axially asymmetric minimum of gamma_search (eps2_tri, eps4_tri, gamma_tri)
+    real(dp) :: dE_gamma = 0.0_dp, eps2_tri = 0.0_dp, eps4_tri = 0.0_dp, gamma_tri = 0.0_dp
     namelist /frldm_input/ Z, N, eps2, gamma_deg, eps3, eps4, eps6, pairing, n_gh, use_grid, h, n_times, &
                            search, search_method, eps2_min, eps2_max, d_eps2, eps4_min, eps4_max, d_eps4, &
-                           eps3_max, eps6_min, eps6_max, d_eps, d_eps_start, n_gh_search, zpe, make_table
+                           eps3_max, eps6_min, eps6_max, d_eps, d_eps_start, n_gh_search, zpe, make_table, &
+                           gamma_corr, d_gamma_deg
 
     character(256) :: file_name
     logical :: exists
     integer :: unit, ios, n_gh_final
-    ! cache of pattern_search: lattice points c_x(:, i) with E_pot c_e(i), n_eval shapes computed
+    ! cache of pattern_search and gamma_search: lattice points c_x(:, i) with E_pot c_e(i), n_eval shapes computed
     integer, allocatable :: c_x(:,:)
     real(dp), allocatable :: c_e(:)
     integer :: n_eval = 0
+    integer, parameter :: gamma_fixed = -100000   ! lattice index meaning "gamma = gamma_deg"
     real(dp) :: e_pot
     type(frldm_variables) :: frldm
     type(microscopic_variables) :: mv
@@ -141,17 +160,31 @@ program main
         n_gh = n_gh_final
     end if
 
+    if (gamma_corr) then
+        n_gh_final = n_gh
+        if (n_gh_search > 0) n_gh = n_gh_search
+        call gamma_search()
+        n_gh = n_gh_final
+    end if
+
     call calculate(eps2, gamma_deg, eps3, eps4, eps6, .true., e_pot)
     ! E_mac, E_s+p of the final shape: add_zero_point overwrites frldm and res
     e_mac_out = frldm%E_frldm
-    e_sp_out = res%e_micro
+    e_sp_out = res%e_micro + dE_gamma
     if (zpe) then
         call add_zero_point(e_pot, E_zp, M_th, E_bind, B_A)
     else
         E_zp = 0.0_dp
-        M_th = e_pot
+        M_th = e_pot + dE_gamma
         E_bind = M_H * Z + M_n * N - M_th
         B_A = E_bind / (Z + N)
+        if (gamma_corr) then
+            print '(a)', " --- result with the axial-asymmetry correction [MeV]"
+            print '(a, f12.4)', "   dE_gamma              : ", dE_gamma
+            print '(a, f12.4)', "   E_s+p (ground state)  : ", e_sp_out
+            print '(a, f12.4)', "   mass excess M_th      : ", M_th
+            print '(a, f12.4)', "   binding energy B      : ", E_bind
+        end if
     end if
 
     ! Output the data to a file
@@ -172,6 +205,10 @@ program main
         write(unit,*) " eps6 = ", eps6
         write(unit,*) " E_mac = ", e_mac_out
         write(unit,*) " E_shell + E_pair = ", e_sp_out
+        if (gamma_corr) then
+            write(unit,*) " dE_gamma = ", dE_gamma
+            write(unit,*) " triaxial minimum eps2, eps4, gamma_deg = ", eps2_tri, eps4_tri, gamma_tri
+        end if
         write(unit,*) " E_zp = ", E_zp
         write(unit,*) " M_th = ", M_th
         write(unit,*) " B = ", E_bind
@@ -185,7 +222,12 @@ program main
         if (ios /= 0) then
             write(*,*) "warning: cannot open data/data_table.txt (no data directory?)"
         else
-            write(unit,*) Z, N, eps2, eps3, eps4, eps6, e_mac_out, e_sp_out, E_zp, M_th, E_bind, B_A
+            ! with gamma_corr, dE_gamma (included in E_s+p and M_th) is appended as the last column
+            if (gamma_corr) then
+                write(unit,*) Z, N, eps2, eps3, eps4, eps6, e_mac_out, e_sp_out, E_zp, M_th, E_bind, B_A, dE_gamma
+            else
+                write(unit,*) Z, N, eps2, eps3, eps4, eps6, e_mac_out, e_sp_out, E_zp, M_th, E_bind, B_A
+            end if
             close(unit)
             write(*,*) "Results appended to data/data_table.txt"
         end if
@@ -243,21 +285,20 @@ contains
         ! 【目的】(eps2, eps3, eps4, eps6) の刻み d_eps の格子上で E_pot の極小を探し,
         ! いちばん低いものを基底状態の形として eps2, eps3, eps4, eps6 に入れる.
         ! 【手順】1. 初期点: 入力の形, (eps2, eps4) = (+-0.25, +-0.04) と球形. それぞれ eps3 = 0 と 0.10.
-        !         2. 今の点 x から各軸 +-s の 8 近傍を計算し, x より低い最小の近傍へ移る.
+        !         2. 今の点 x から各軸 +-s の 8 近傍を計算し, x より低い最小の近傍へ移る (descend).
         !            低い近傍がなければ s を半分にし (d_eps_start -> ... -> d_eps), s = d_eps で
         !            下がらなければそこが極小.
         !         3. 計算した点は覚えておき (キャッシュ), 同じ点は計算し直さない.
         ! eps3 は E(-eps3) = E(eps3) なので 0 以上だけを調べる. gamma は gamma_deg に固定.
         integer, parameter :: max_start = 11
-        integer :: lo(4), hi(4), x(4), y(4), xb(4), x_glob(4), x_start(4, max_start)
-        integer :: s, s0, k, sgn, is, js, n_start, i_s2, i_s4, i_s3
-        real(dp) :: e_x, e_y, e_b, e_glob, starts(4, max_start)
-        logical :: dup
+        integer :: lo(5), hi(5), x(5), x_glob(5), x_start(5, max_start)
+        integer :: is, n_start, i_s2, i_s4, i_s3, ig
+        real(dp) :: e_x, e_glob, starts(4, max_start)
 
-        lo = [nint(eps2_min / d_eps), 0, nint(eps4_min / d_eps), nint(eps6_min / d_eps)]
-        hi = [nint(eps2_max / d_eps), nint(eps3_max / d_eps), nint(eps4_max / d_eps), nint(eps6_max / d_eps)]
+        ig = gamma_index(gamma_deg)
+        lo = [nint(eps2_min / d_eps), 0, nint(eps4_min / d_eps), nint(eps6_min / d_eps), ig]
+        hi = [nint(eps2_max / d_eps), nint(eps3_max / d_eps), nint(eps4_max / d_eps), nint(eps6_max / d_eps), ig]
         if (any(hi < lo)) stop "main: pattern_search needs min <= max for every eps"
-        s0 = max(1, nint(d_eps_start / d_eps))
 
         ! starting points (rounded to the lattice and clipped to the range; duplicates removed)
         n_start = 1
@@ -272,88 +313,218 @@ contains
             n_start = n_start + 1
             starts(:, n_start) = [0.0_dp, 0.10_dp * i_s3, 0.0_dp, 0.0_dp]
         end do
-        js = 0
         do is = 1, n_start
-            x = min(max(nint(starts(:, is) / d_eps), lo), hi)
-            dup = .false.
-            do k = 1, js
-                if (all(x_start(:, k) == x)) dup = .true.
-            end do
-            if (dup) cycle
-            js = js + 1
-            x_start(:, js) = x
+            x_start(:, is) = [nint(starts(:, is) / d_eps), ig]
         end do
-        n_start = js
+        call unique_starts(x_start, n_start, lo, hi)
 
-        allocate(c_x(4, 0), c_e(0))
-        n_eval = 0
         print '(a)', " ground-state search (pattern search): E_pot = E_mac + E_shell + E_pair [MeV]"
-        print '(a, f6.3, a, f6.3, a, i3)', " step ", s0 * d_eps, " -> ", d_eps, ",  starting points: ", n_start
-        print '(a)', "     eps2     eps3     eps4     eps6        E_mac     E_s+p      E_pot"
+        print '(a, f6.3, a, f6.3, a, i3)', " step ", step0() * d_eps, " -> ", d_eps, ",  starting points: ", n_start
+        print '(a)', "     eps2     eps3     eps4     eps6   gamma        E_mac     E_s+p      E_pot"
         e_glob = huge(1.0_dp)
         x_glob = x_start(:, 1)
         do is = 1, n_start
             x = x_start(:, is)
-            print '(a, i3, a, 4f9.3)', " -- start ", is, " at ", x * d_eps
-            call energy_at(x, e_x)
-            s = s0
-            do
-                xb = x
-                e_b = e_x
-                do k = 1, 4
-                    if (lo(k) == hi(k)) cycle
-                    do sgn = -1, 1, 2
-                        y = x
-                        y(k) = x(k) + sgn * s
-                        if (y(k) < lo(k) .or. y(k) > hi(k)) cycle
-                        call energy_at(y, e_y)
-                        if (e_y < e_b) then
-                            e_b = e_y
-                            xb = y
-                        end if
-                    end do
-                end do
-                if (any(xb /= x)) then
-                    x = xb
-                    e_x = e_b
-                else if (s > 1) then
-                    s = max(1, s / 2)
-                else
-                    exit
-                end if
-            end do
-            print '(a, 4f9.3, a, f11.4)', " local minimum at", x * d_eps, "   E_pot ", e_x
+            print '(a, i3, a, 4f9.3)', " -- start ", is, " at ", x(1:4) * d_eps
+            call descend(x, lo, hi, e_x)
+            print '(a, 4f9.3, a, f11.4)', " local minimum at", x(1:4) * d_eps, "   E_pot ", e_x
             if (e_x < e_glob) then
                 e_glob = e_x
                 x_glob = x
             end if
         end do
         print '(a, i6)', " shapes computed: ", n_eval
-        print '(a, 4f8.3, a, f11.4)', " lowest minimum at eps2, eps3, eps4, eps6 = ", x_glob * d_eps, &
+        print '(a, 4f8.3, a, f11.4)', " lowest minimum at eps2, eps3, eps4, eps6 = ", x_glob(1:4) * d_eps, &
               "   E_pot ", e_glob
         eps2 = x_glob(1) * d_eps
         eps3 = x_glob(2) * d_eps
         eps4 = x_glob(3) * d_eps
         eps6 = x_glob(4) * d_eps
-
     end subroutine pattern_search
+
+    subroutine gamma_search()
+        ! Axial-asymmetry correction of FRDM2012 (Sec. 3, steps 2 and 4).
+        ! E_pot is minimised in (eps2, eps4, gamma) with eps3 = eps6 = 0 on the lattice
+        ! eps = d_eps * i, gamma = d_gamma_deg * i, 0 <= eps2 <= eps2_max, eps4_min <= eps4 <= eps4_max,
+        ! 0 <= gamma <= 60 deg (an oblate shape eps2 < 0, gamma = 0 is eps2 > 0, gamma = 60 deg;
+        ! the gamma dependence of the eps4 term, Eq. 23, keeps this equivalence), by the pattern
+        ! search of pattern_search. Starting points: the axially symmetric ground state mapped
+        ! to (|eps2|, eps4, 0 or 60 deg), (eps2, eps4) = (0.25, +-0.04) at gamma = 0, 30, 60 deg and
+        ! (0.10, 0) at 30 deg. The lowest minimum with 0 < gamma < 60 deg (and eps2 > 0) is the
+        ! axially asymmetric minimum; if it lies below E_pot of the axially symmetric ground state
+        ! (eps2, eps3, eps4, eps6, gamma_deg), dE_gamma = E_tri - E_gs (< 0), otherwise 0.
+        ! FRDM2012 used a full (eps2, eps4, gamma) grid with steps 0.025, 0.02 and 2.5 deg.
+        ! 【日本語】
+        ! 【目的】FRDM2012 3 章の手順 2, 4 の軸非対称補正 dE_gamma を求める.
+        ! 【手順】1. eps3 = eps6 = 0 として (eps2, eps4, gamma) の格子 (eps は刻み d_eps, gamma は d_gamma_deg 度,
+        !            0 <= eps2, 0 <= gamma <= 60 度) でパターン探索する. eps2 < 0 の扁平形は
+        !            eps2 > 0, gamma = 60 度と同じ形なので eps2 >= 0 だけでよい.
+        !         2. 初期点: 軸対称の基底状態を (|eps2|, eps4, 0 または 60 度) に移したもの,
+        !            (eps2, eps4) = (0.25, +-0.04) の gamma = 0, 30, 60 度, (0.10, 0) の 30 度.
+        !         3. 0 < gamma < 60 度の極小のうち最低のもの E_tri が, 軸対称の基底状態の E_gs より
+        !            低ければ dE_gamma = E_tri - E_gs, そうでなければ 0.
+        integer, parameter :: max_start = 8
+        integer :: lo(5), hi(5), x(5), x_start(5, max_start), x_tri(5)
+        integer :: is, n_start, i_s4, i60, i_gs(5)
+        real(dp) :: e_x, e_gs, e_tri
+        real(dp), parameter :: gs_g(3) = [0.0_dp, 30.0_dp, 60.0_dp]
+        integer :: ig
+
+        if (d_gamma_deg <= 0.0_dp) stop "main: gamma_search needs d_gamma_deg > 0"
+        i60 = nint(60.0_dp / d_gamma_deg)
+        lo = [0, 0, nint(eps4_min / d_eps), 0, 0]
+        hi = [nint(max(eps2_max, abs(eps2_min)) / d_eps), 0, nint(eps4_max / d_eps), 0, i60]
+        if (any(hi < lo)) stop "main: gamma_search needs eps4_min <= eps4_max"
+
+        ! E_pot of the axially symmetric ground state (same n_gh as the search)
+        i_gs = [nint(eps2 / d_eps), nint(eps3 / d_eps), nint(eps4 / d_eps), nint(eps6 / d_eps), gamma_index(gamma_deg)]
+        if (all(abs([eps2, eps3, eps4, eps6] - i_gs(1:4) * d_eps) < 1.0e-9_dp)) then
+            call energy_at(i_gs, e_gs)
+        else
+            call calculate(eps2, gamma_deg, eps3, eps4, eps6, .false., e_gs)
+        end if
+
+        n_start = 1
+        x_start(:, 1) = [abs(nint(eps2 / d_eps)), 0, nint(eps4 / d_eps), 0, merge(i60, 0, eps2 < 0.0_dp)]
+        do ig = 1, 3
+            do i_s4 = -1, 1, 2
+                n_start = n_start + 1
+                x_start(:, n_start) = [nint(0.25_dp / d_eps), 0, nint(0.04_dp * i_s4 / d_eps), 0, &
+                                       nint(gs_g(ig) / d_gamma_deg)]
+            end do
+        end do
+        n_start = n_start + 1
+        x_start(:, n_start) = [nint(0.10_dp / d_eps), 0, 0, 0, nint(30.0_dp / d_gamma_deg)]
+        call unique_starts(x_start, n_start, lo, hi)
+
+        print '(a)', " axial-asymmetry search in (eps2, eps4, gamma), eps3 = eps6 = 0 (FRDM2012 Sec. 3, steps 2, 4)"
+        print '(a, f6.3, a, f6.3, a, f5.1, a, f5.1, a, i3)', " step ", step0() * d_eps, " -> ", d_eps, &
+              ",  gamma step [deg] ", step0() * d_gamma_deg, " -> ", d_gamma_deg, ",  starting points: ", n_start
+        print '(a)', "     eps2     eps3     eps4     eps6   gamma        E_mac     E_s+p      E_pot"
+        e_tri = huge(1.0_dp)
+        x_tri = -1
+        do is = 1, n_start
+            x = x_start(:, is)
+            print '(a, i3, a, 2f9.3, f9.2)', " -- start ", is, " at eps2, eps4, gamma ", x(1) * d_eps, x(3) * d_eps, &
+                  x(5) * d_gamma_deg
+            call descend(x, lo, hi, e_x)
+            print '(a, 2f9.3, f9.2, a, f11.4)', " local minimum at eps2, eps4, gamma ", x(1) * d_eps, x(3) * d_eps, &
+                  x(5) * d_gamma_deg, "   E_pot ", e_x
+            if (x(5) > 0 .and. x(5) < i60 .and. x(1) > 0 .and. e_x < e_tri) then
+                e_tri = e_x
+                x_tri = x
+            end if
+        end do
+        print '(a, i6)', " shapes computed (all searches): ", n_eval
+        print '(a, 5f8.3, a, f11.4)', " axially symmetric ground state eps2, eps3, eps4, eps6, gamma = ", &
+              eps2, eps3, eps4, eps6, gamma_deg, "   E_pot ", e_gs
+        if (x_tri(1) < 0) then
+            print '(a)', " no axially asymmetric minimum (0 < gamma < 60 deg) found: dE_gamma = 0"
+            dE_gamma = 0.0_dp
+        else
+            eps2_tri = x_tri(1) * d_eps
+            eps4_tri = x_tri(3) * d_eps
+            gamma_tri = x_tri(5) * d_gamma_deg
+            dE_gamma = min(0.0_dp, e_tri - e_gs)
+            print '(a, 2f8.3, f8.2, a, f11.4)', " lowest axially asymmetric minimum eps2, eps4, gamma = ", &
+                  eps2_tri, eps4_tri, gamma_tri, "   E_pot ", e_tri
+            if (e_tri >= e_gs) print '(a)', " it is above the axially symmetric ground state: dE_gamma = 0"
+        end if
+        print '(a, f11.4)', " dE_gamma [MeV] = ", dE_gamma
+    end subroutine gamma_search
+
+    ! 【目的】格子点 x から各軸 +-s の近傍へ下り続け, 極小 x と E_pot e_x を返す. lo = hi の軸は動かさない.
+    subroutine descend(x, lo, hi, e_x)
+        ! pattern search from x: move to the lowest of the neighbours x +- s e_k while it is lower,
+        ! otherwise halve s; ends at a lattice local minimum (s = 1). Axes with lo = hi are fixed.
+        integer, intent(inout) :: x(5)
+        integer, intent(in) :: lo(5), hi(5)
+        real(dp), intent(out) :: e_x
+        integer :: s, k, sgn, y(5), xb(5)
+        real(dp) :: e_y, e_b
+
+        x = min(max(x, lo), hi)
+        call energy_at(x, e_x)
+        s = step0()
+        do
+            xb = x
+            e_b = e_x
+            do k = 1, 5
+                if (lo(k) == hi(k)) cycle
+                do sgn = -1, 1, 2
+                    y = x
+                    y(k) = x(k) + sgn * s
+                    if (y(k) < lo(k) .or. y(k) > hi(k)) cycle
+                    call energy_at(y, e_y)
+                    if (e_y < e_b) then
+                        e_b = e_y
+                        xb = y
+                    end if
+                end do
+            end do
+            if (any(xb /= x)) then
+                x = xb
+                e_x = e_b
+            else if (s > 1) then
+                s = max(1, s / 2)
+            else
+                exit
+            end if
+        end do
+    end subroutine descend
+
+    ! 【目的】初期点を範囲 [lo, hi] に収め, 重複を除く (n_start を詰め直す).
+    subroutine unique_starts(x_start, n_start, lo, hi)
+        integer, intent(inout) :: x_start(:, :), n_start
+        integer, intent(in) :: lo(5), hi(5)
+        integer :: is, js, k
+        logical :: dup
+        js = 0
+        do is = 1, n_start
+            x_start(:, is) = min(max(x_start(:, is), lo), hi)
+            dup = .false.
+            do k = 1, js
+                if (all(x_start(:, k) == x_start(:, is))) dup = .true.
+            end do
+            if (dup) cycle
+            js = js + 1
+            x_start(:, js) = x_start(:, is)
+        end do
+        n_start = js
+    end subroutine unique_starts
+
+    ! 最初の刻み (格子の歩数)
+    integer function step0()
+        step0 = max(1, nint(d_eps_start / d_eps))
+    end function step0
+
+    ! 【目的】gamma [度] の格子番号. d_gamma_deg の整数倍でなければ gamma_fixed (gamma_deg そのものを使う印).
+    integer function gamma_index(g)
+        real(dp), intent(in) :: g
+        gamma_index = nint(g / d_gamma_deg)
+        if (abs(gamma_index * d_gamma_deg - g) > 1.0e-9_dp) gamma_index = gamma_fixed
+    end function gamma_index
 
     ! 【目的】格子点 xi の E_pot を返す. 計算済みならキャッシュの値を使い, なければ計算して覚える.
     subroutine energy_at(xi, e)
-        ! E_pot at the lattice point xi (eps = d_eps * xi), from the cache of pattern_search if computed
-        integer, intent(in) :: xi(4)
+        ! E_pot at the lattice point xi: eps2, eps3, eps4, eps6 = d_eps * xi(1:4), gamma = d_gamma_deg * xi(5)
+        ! (gamma_deg if xi(5) = gamma_fixed), from the cache if computed
+        integer, intent(in) :: xi(5)
         real(dp), intent(out) :: e
+        real(dp) :: g
         integer :: i
+        if (.not. allocated(c_e)) allocate(c_x(5, 0), c_e(0))
         do i = 1, size(c_e)
             if (all(c_x(:, i) == xi)) then
                 e = c_e(i)
                 return
             end if
         end do
-        call calculate(xi(1) * d_eps, gamma_deg, xi(2) * d_eps, xi(3) * d_eps, xi(4) * d_eps, .false., e)
+        g = merge(gamma_deg, xi(5) * d_gamma_deg, xi(5) == gamma_fixed)
+        call calculate(xi(1) * d_eps, g, xi(2) * d_eps, xi(3) * d_eps, xi(4) * d_eps, .false., e)
         n_eval = n_eval + 1
-        print '(4f9.3, 3f11.4)', xi * d_eps, frldm%E_frldm, res%e_micro, e
-        c_x = reshape([c_x, xi], [4, size(c_e) + 1])
+        print '(4f9.3, f8.2, 3f11.4)', xi(1:4) * d_eps, g, frldm%E_frldm, res%e_micro, e
+        c_x = reshape([c_x, xi], [5, size(c_e) + 1])
         c_e = [c_e, e]
     end subroutine energy_at
 
@@ -422,7 +593,7 @@ contains
         end if
 
         E_zp = e0_eps2 + e0_gamma
-        M_th = e_gs + E_zp
+        M_th = e_gs + dE_gamma + E_zp
         E_bind = M_H * Z + M_n * N - M_th
         B_A = E_bind / (Z + N)
         print '(a, f12.4)', "   E_0,eps2              : ", e0_eps2
@@ -434,7 +605,8 @@ contains
         print '(a, f12.4)', "   E_zp                  : ", E_zp
         print '(a)', " --- result with the zero-point energy [MeV]"
         print '(a, f12.4)', "   E_mac (ground state)  : ", e_mac_gs
-        print '(a, f12.4)', "   E_s+p (ground state)  : ", e_sp_gs
+        if (gamma_corr) print '(a, f12.4)', "   dE_gamma              : ", dE_gamma
+        print '(a, f12.4)', "   E_s+p (ground state)  : ", e_sp_gs + dE_gamma
         print '(a, f12.4)', "   E_zp                  : ", E_zp
         print '(a, f12.4)', "   mass excess M_th      : ", M_th
         print '(a, f12.4)', "   binding energy B      : ", E_bind

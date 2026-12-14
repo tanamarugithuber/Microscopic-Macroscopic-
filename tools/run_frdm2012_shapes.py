@@ -3,17 +3,23 @@
 Usage (from the repository root, after bash build.sh):
     python3 tools/run_frdm2012_shapes.py --zmax 20 --measured --jobs 4
     python3 tools/run_frdm2012_shapes.py --zmin 82 --zmax 82 --no-zpe
+    python3 tools/run_frdm2012_shapes.py --zmin 78 --zmax 78 --gamma-corr --jobs 1 --threads 4
 
 For each nucleus of data/frdm2012_table.dat in the range, an input file with the table's
 shape (gamma = 0) is written to the work directory, main.exe is run there, and E_mac,
 E_s+p, E_zp and M_th are read from its output. The result file has one line per nucleus,
 next to the table's M_th^FL (FRLDM2012), M_th (FRDM2012) and M_exp (AME2003). Nuclei
 already in the result file are skipped, so an interrupted run can be continued.
+With --gamma-corr, main.exe also adds the axial-asymmetry correction dE_gamma of FRDM2012
+(gamma_corr = .true.; a search in (eps2, eps4, gamma), 100-300 more shapes per nucleus);
+E_sp and M_th then include dE_gamma, and a nonzero dE_gamma is written in the flags column.
 
 【日本語】FRDM2012 の表の基底状態の形 (eps2, eps3, eps4, eps6, gamma = 0) で main.exe を
 走らせ，E_mac, E_s+p, E_zp, M_th を表の M_th^FL (FRLDM2012), M_th (FRDM2012), M_exp と
 並べて 1 行 1 核で書き出す．--jobs 個の核を同時に計算する (各 --threads スレッド)．
 結果ファイルにすでにある核は飛ばすので，途中で止めても続きから計算できる．
+--gamma-corr を付けると FRDM2012 の軸非対称補正 dE_gamma も足す (1 核あたり 100〜300 形状ふえる)．
+そのとき E_sp と M_th は dE_gamma 込みで，dE_gamma が 0 でなければ flags 欄に書く．
 """
 import argparse
 import math
@@ -58,8 +64,9 @@ def run_one(r, args):
         f.write("  Z = %d, N = %d,\n" % (r["Z"], r["N"]))
         f.write("  eps2 = %.2f, gamma_deg = 0.0, eps3 = %.2f, eps4 = %.2f, eps6 = %.2f,\n"
                 % (r["eps2"], r["eps3"], r["eps4"], r["eps6"]))
-        f.write("  pairing = '%s', n_gh = %d, zpe = %s\n/\n" % (args.pairing, args.n_gh,
-                                                             ".true." if args.zpe else ".false."))
+        f.write("  pairing = '%s', n_gh = %d, zpe = %s, gamma_corr = %s\n/\n"
+                % (args.pairing, args.n_gh, ".true." if args.zpe else ".false.",
+                   ".true." if args.gamma_corr else ".false."))
     env = dict(os.environ, OMP_NUM_THREADS=str(args.threads))
     p = subprocess.run([args.exe, name + ".nml"], cwd=args.workdir, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -76,7 +83,10 @@ def run_one(r, args):
     if "C_gamma <= 0" in out:
         flags.append("C_gamma<=0")
     e_zp = last(r"E_zp", out) if args.zpe else 0.0
-    return dict(r, E_mac=first(r"E_mac", out), E_sp=first(r"E_s\+p", out), E_zp=e_zp,
+    de_gamma = last(r"dE_gamma", out) if args.gamma_corr else 0.0
+    if de_gamma != 0.0:
+        flags.append("dE_gamma=%.3f" % de_gamma)
+    return dict(r, E_mac=first(r"E_mac", out), E_sp=first(r"E_s\+p", out) + de_gamma, E_zp=e_zp,
                 M_calc=last(r"mass excess M_th", out), flags=",".join(flags) or "-")
 
 
@@ -99,6 +109,8 @@ def main():
     ap.add_argument("--nmax", type=int, default=300)
     ap.add_argument("--measured", action="store_true", help="only nuclei with a measured mass")
     ap.add_argument("--no-zpe", dest="zpe", action="store_false", help="without the zero-point energy")
+    ap.add_argument("--gamma-corr", dest="gamma_corr", action="store_true",
+                    help="add the axial-asymmetry correction dE_gamma (FRDM2012 Sec. 3, steps 2 and 4)")
     ap.add_argument("--pairing", default="LN")
     ap.add_argument("--n_gh", type=int, default=44)
     ap.add_argument("--jobs", type=int, default=4, help="nuclei computed at the same time")
@@ -115,8 +127,8 @@ def main():
                     done.add((int(l.split()[0]), int(l.split()[1])))
     else:
         with open(args.out, "w") as f:
-            f.write("# main.exe at the FRDM2012 ground-state shapes (gamma = 0), pairing %s, zpe %s\n"
-                    % (args.pairing, args.zpe))
+            f.write("# main.exe at the FRDM2012 ground-state shapes (gamma = 0), pairing %s, zpe %s, gamma_corr %s\n"
+                    % (args.pairing, args.zpe, args.gamma_corr))
             f.write("# energies in MeV; M_th_FL and M_th from the FRDM2012 table, M_exp from AME2003\n")
             f.write(HEADER)
 
