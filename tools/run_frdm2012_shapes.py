@@ -3,6 +3,7 @@
 Usage (from the repository root, after bash build.sh):
     python3 tools/run_frdm2012_shapes.py --zmax 20 --measured --jobs 4
     python3 tools/run_frdm2012_shapes.py --zmin 82 --zmax 82 --no-zpe
+    python3 tools/run_frdm2012_shapes.py --list data/comparison_nuclei.txt --jobs 4
     python3 tools/run_frdm2012_shapes.py --zmin 78 --zmax 78 --gamma-corr --jobs 1 --threads 4
 
 For each nucleus of data/frdm2012_table.dat in the range, an input file with the table's
@@ -64,9 +65,9 @@ def run_one(r, args):
         f.write("  Z = %d, N = %d,\n" % (r["Z"], r["N"]))
         f.write("  eps2 = %.2f, gamma_deg = 0.0, eps3 = %.2f, eps4 = %.2f, eps6 = %.2f,\n"
                 % (r["eps2"], r["eps3"], r["eps4"], r["eps6"]))
-        f.write("  pairing = '%s', n_gh = %d, zpe = %s, gamma_corr = %s\n/\n"
+        f.write("  pairing = '%s', n_gh = %d, zpe = %s, gamma_corr = %s, wigner_odd_nz = %s\n/\n"
                 % (args.pairing, args.n_gh, ".true." if args.zpe else ".false.",
-                   ".true." if args.gamma_corr else ".false."))
+                   ".true." if args.gamma_corr else ".false.", ".true." if args.wigner_odd_nz else ".false."))
     env = dict(os.environ, OMP_NUM_THREADS=str(args.threads))
     p = subprocess.run([args.exe, name + ".nml"], cwd=args.workdir, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -107,8 +108,11 @@ def main():
     ap.add_argument("--zmax", type=int, default=200)
     ap.add_argument("--nmin", type=int, default=0)
     ap.add_argument("--nmax", type=int, default=300)
+    ap.add_argument("--list", help="file with one 'Z N' per line; only these nuclei are computed")
     ap.add_argument("--measured", action="store_true", help="only nuclei with a measured mass")
     ap.add_argument("--no-zpe", dest="zpe", action="store_false", help="without the zero-point energy")
+    ap.add_argument("--no-wigner-odd-nz", dest="wigner_odd_nz", action="store_false",
+                    help="without the Wigner term W/A for odd-odd N = Z (as the FRDM2012 table)")
     ap.add_argument("--gamma-corr", dest="gamma_corr", action="store_true",
                     help="add the axial-asymmetry correction dE_gamma (FRDM2012 Sec. 3, steps 2 and 4)")
     ap.add_argument("--pairing", default="LN")
@@ -132,8 +136,13 @@ def main():
             f.write("# energies in MeV; M_th_FL and M_th from the FRDM2012 table, M_exp from AME2003\n")
             f.write(HEADER)
 
+    wanted = None
+    if args.list:
+        with open(args.list) as f:
+            wanted = {(int(l.split()[0]), int(l.split()[1])) for l in f if l.strip() and not l.startswith("#")}
     todo = [r for r in read_table(args.table)
-            if args.zmin <= r["Z"] <= args.zmax and args.nmin <= r["N"] <= args.nmax
+            if (wanted is None or (r["Z"], r["N"]) in wanted)
+            and args.zmin <= r["Z"] <= args.zmax and args.nmin <= r["N"] <= args.nmax
             and (not args.measured or not math.isnan(r["M_exp"])) and (r["Z"], r["N"]) not in done]
     print("%d nuclei to compute" % len(todo))
     with ThreadPoolExecutor(max_workers=args.jobs) as pool, open(args.out, "a") as f:
