@@ -281,17 +281,20 @@ module potential_gh_mod
             vol = vol / 3.0_dp
         end function volume
 
-        subroutine on_grid(this, xg, yg, zg, Y, dYx, dYy, dYz, C, d2h)
+        subroutine on_grid(this, xg, yg, zg, Y, dYx, dYy, dYz, C, d2h, xy_mirror)
             !---------------------------
             ! Y, grad Y and C on the tensor grid (xg(i), yg(j), zg(k)),
             ! e.g. the Gauss-Hermite points  xg = b_x * xi  of ho_basis_mod.
             ! d2h = .true.: the shape is reflection symmetric in x, y and z and the grid
             !   satisfies xg(n+1-i) = -xg(i); only the octant x, y, z >= 0 is computed
             !   (Y, C even; dY/dx odd in x and even in y, z, ...).
+            ! xy_mirror = .true. (optional, used when d2h = .false.): the shape is reflection
+            !   symmetric in x and y only (eps3 /= 0); only the quarter x, y >= 0 is computed.
             !---------------------------
             ! 【目的】テンソル格子 (xg, yg, zg) 全体で Y, grad Y, C を求める (通常は振動子基底の
             ! Gauss-Hermite 点 b xi). d2h = .true. なら 1/8 領域だけ計算し, Y, C は偶関数,
             ! dY/dx は x について奇関数 (y, z について偶関数) であることを使って残りを埋める.
+            ! xy_mirror = .true. (d2h = .false. のとき) なら x, y の鏡映だけを使い 1/4 領域を計算する (eps3 /= 0).
             implicit none
             class(surface_quadrature), intent(in) :: this
             real(dp), intent(in) :: xg(:), yg(:), zg(:)
@@ -301,23 +304,23 @@ module potential_gh_mod
             real(dp), intent(out) :: dYz(size(xg), size(yg), size(zg))
             real(dp), intent(out) :: C(size(xg), size(yg), size(zg))
             logical, intent(in) :: d2h
+            logical, intent(in), optional :: xy_mirror
+            logical :: mxy, mz
             integer :: nx, ny, nz, i0, j0, k0, i, j, k, n, ip, mi, mj, mk
             real(dp) :: g(3)
 
             nx = size(xg)
             ny = size(yg)
             nz = size(zg)
-            if (d2h) then
-                if (.not. (mirrored(xg) .and. mirrored(yg) .and. mirrored(zg))) &
-                    stop "on_grid: d2h requires grids symmetric about zero"
-                i0 = nx / 2 + 1
-                j0 = ny / 2 + 1
-                k0 = nz / 2 + 1
-            else
-                i0 = 1
-                j0 = 1
-                k0 = 1
-            end if
+            mz = d2h
+            mxy = d2h
+            if (present(xy_mirror)) mxy = mxy .or. xy_mirror
+            if (mxy .and. .not. (mirrored(xg) .and. mirrored(yg))) &
+                stop "on_grid: mirroring requires grids symmetric about zero"
+            if (mz .and. .not. mirrored(zg)) stop "on_grid: d2h requires grids symmetric about zero"
+            i0 = merge(nx / 2 + 1, 1, mxy)
+            j0 = merge(ny / 2 + 1, 1, mxy)
+            k0 = merge(nz / 2 + 1, 1, mz)
 
             n = (nx - i0 + 1) * (ny - j0 + 1) * (nz - k0 + 1)
             !$omp parallel do schedule(dynamic, 16) default(none) private(ip, i, j, k, g) &
@@ -333,7 +336,7 @@ module potential_gh_mod
             end do
             !$omp end parallel do
 
-            if (.not. d2h) return
+            if (.not. mxy) return
             ! fill the other octants: index i <-> nx+1-i
             do k = 1, nz
                 mk = merge(k, nz + 1 - k, k >= k0)

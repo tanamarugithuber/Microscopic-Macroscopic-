@@ -79,6 +79,7 @@ module ho_basis_mod
             procedure :: spin_orbit_matrices
             procedure :: spin_orbit_matrices_by_parts
             procedure :: build_hamiltonian
+            procedure :: eigenvalues_d2h
     end type ho_basis_type
 
     public :: frequencies_from_eps_gamma
@@ -578,5 +579,69 @@ module ho_basis_mod
             if (info /= 0) stop "eigenvalues_hamiltonian: zheev failed"
             deallocate(work, rwork)
         end subroutine eigenvalues_hamiltonian
+
+        ! 【目的】D2h の対称性 (signature とパリティ) を使って H をブロックに分け, 全固有値 e (昇順) を求める.
+        ! 【方法】V が x と y の鏡映について偶関数のとき, z 軸まわりの pi 回転 (signature) で
+        !   G1 = {(a, 上向き): nx + ny 偶数} と {(a, 下向き): nx + ny 奇数},  G2 = その残り
+        ! の 2 つに分かれる (V は nx, ny の偶奇を保ち, A_xy は x と y の両方, A_yz, A_zx は一方と z の
+        ! 偶奇を変え, スピンも反転する). 時間反転で G1 と G2 の固有値は同じ (Kramers 縮退) なので
+        ! G1 だけを対角化し, 各固有値を 2 つずつ入れる. parity_split (eps3 = 0 で z の鏡映対称) なら
+        ! G1 をさらにパリティ (-1)^(nx+ny+nz) で 2 つに分ける. 行列の大きさは 1/2 または 1/4 になる.
+        subroutine eigenvalues_d2h(this, H, parity_split, e)
+            ! all eigenvalues (ascending) of the 2 n_states Hamiltonian of build_hamiltonian, from
+            ! the signature block G1 (spin up with nx + ny even, spin down with nx + ny odd), split
+            ! further by parity if parity_split. Requires V even in x and in y (all shapes of
+            ! shape_mod) and, for parity_split, even in z (eps3 = 0). G2 is the time reverse of G1,
+            ! so every eigenvalue of G1 appears twice (Kramers degeneracy).
+            implicit none
+            class(ho_basis_type), intent(in) :: this
+            complex(dp), intent(in) :: H(:,:)
+            logical, intent(in) :: parity_split
+            real(dp), intent(out) :: e(:)
+            integer, allocatable :: idx(:)
+            real(dp), allocatable :: eb(:), all_e(:)
+            integer :: ns, a, ib, nb, m, n_all, i, j
+            integer :: par
+            real(dp) :: t
+
+            ns = this%n_states
+            allocate(idx(ns), all_e(ns))
+            n_all = 0
+            do ib = 1, merge(2, 1, parity_split)
+                par = merge(1, -1, ib == 1)
+                m = 0
+                do a = 1, ns
+                    if (parity_split .and. this%parity(a) /= par) cycle
+                    if (mod(this%nq(1, a) + this%nq(2, a), 2) == 0) then
+                        m = m + 1
+                        idx(m) = a
+                    else
+                        m = m + 1
+                        idx(m) = a + ns
+                    end if
+                end do
+                nb = m
+                if (nb == 0) cycle
+                allocate(eb(nb))
+                call eigenvalues_hamiltonian(H(idx(1:nb), idx(1:nb)), eb)
+                all_e(n_all + 1:n_all + nb) = eb
+                n_all = n_all + nb
+                deallocate(eb)
+            end do
+            if (n_all /= ns) stop "eigenvalues_d2h: block sizes do not add up"
+            ! sort (insertion; n_states is a few hundred) and duplicate (Kramers pairs)
+            do i = 2, n_all
+                t = all_e(i)
+                j = i - 1
+                do while (j >= 1)
+                    if (all_e(j) <= t) exit
+                    all_e(j + 1) = all_e(j)
+                    j = j - 1
+                end do
+                all_e(j + 1) = t
+            end do
+            e(1:2 * ns - 1:2) = all_e
+            e(2:2 * ns:2) = all_e
+        end subroutine eigenvalues_d2h
 
 end module ho_basis_mod

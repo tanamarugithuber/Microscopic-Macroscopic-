@@ -4,7 +4,7 @@ module frldm_mod
     use constant_mod, only: e2, pi
     use nucleus_mod, only: nucleus_property
     use grid_mod, only: grid_type
-    use shape_mod, only: surface_shape, gauss_legendre
+    use shape_mod, only: surface_shape, epsilon_shape, ellipsoid_shape, gauss_legendre
     use hockney_mod, only: hockney_coulomb, hockney_yukawa, hockney_exp
     implicit none
     private
@@ -437,13 +437,24 @@ module frldm_mod
             integer, intent(in), optional :: n_quad
             integer :: n1, n2
             real(dp) :: s1a, s3a, s1b, s3b, A
+            logical :: zsym
+
+            ! z reflection symmetry: ellipsoid, or epsilon shape without eps1 and eps3
+            select type (shape)
+                type is (epsilon_shape)
+                    zsym = (shape%eps3 == 0.0_dp .and. shape%eps1 == 0.0_dp)
+                type is (ellipsoid_shape)
+                    zsym = .true.
+                class default
+                    zsym = .false.
+            end select
 
             n1 = 64
             if (present(n_quad)) n1 = n_quad
             n1 = 4 * ((n1 + 3) / 4)
             n2 = 4 * ((3 * n1 / 2 + 3) / 4)
-            call surface_sums(shape, n1, s1a, s3a)
-            call surface_sums(shape, n2, s1b, s3b)
+            call surface_sums(shape, n1, zsym, s1a, s3a)
+            call surface_sums(shape, n2, zsym, s1b, s3b)
             s1a = (real(n2, dp)**3 * s1b - real(n1, dp)**3 * s1a) / (real(n2, dp)**3 - real(n1, dp)**3)
 
             A = real(nucleus%A, dp)
@@ -451,8 +462,13 @@ module frldm_mod
             this%B_3 = -a_den * s3b * 15.0_dp / (32.0_dp * pi**2 * nucleus%R0**5) * A**(-5.0_dp / 3.0_dp)
         end subroutine calculate_b_1_b_3_surface
 
-        subroutine surface_sums(shape, nu, S1, S3)
+        subroutine surface_sums(shape, nu, zsym, S1, S3)
             ! S1 = oint oint dS.dS' e^-s (a = a_Yukawa), S3 = oint oint dS.dS' G(s) (a = a_den)
+            ! zsym: the shape is also reflection symmetric in z; the outer point then runs over
+            ! the octant x, y, z >= 0 only (the Gauss-Legendre nodes in u come in mirror pairs
+            ! u, pi - u with equal weights and none at z = 0, since nu is even), times 8.
+            ! 【zsym】z の鏡映対称性もあるとき (eps1 = eps3 = 0), 外側の点を 1/8 領域にして 8 倍する
+            ! (u の Gauss-Legendre 点は u と pi - u の対で重みが等しく, nu は偶数なので z = 0 の点はない).
             ! 【目的】S1 = oint oint dS . dS' e^-s  (s = sigma / a_Yukawa),
             !         S3 = oint oint dS . dS' G(s)   (s = sigma / a_den, G は上の g / a_den)
             ! u (theta) 方向は nu 点 Gauss-Legendre, v (phi) 方向は 2 nu 点の台形則.
@@ -461,6 +477,7 @@ module frldm_mod
             ! s が小さいとき G は 3/2 + s^2/12 で展開して桁落ちを避ける.
             class(surface_shape), intent(in) :: shape
             integer, intent(in) :: nu
+            logical, intent(in) :: zsym
             real(dp), intent(out) :: S1, S3
             real(dp), allocatable :: x(:, :), dS(:, :), tq(:), wq(:)
             real(dp) :: sig, d, r(3), nrm(3), s
@@ -480,10 +497,11 @@ module frldm_mod
             end do
             S1 = 0.0_dp
             S3 = 0.0_dp
-            !$omp parallel do default(none) shared(x, dS, m) private(q, sig, d, s) &
+            !$omp parallel do default(none) shared(x, dS, m, zsym) private(q, sig, d, s) &
             !$omp reduction(+:S1, S3) schedule(dynamic)
             do p = 1, m
                 if (any(x(1:2, p) < 0.0_dp)) cycle
+                if (zsym .and. x(3, p) < 0.0_dp) cycle
                 do q = 1, m
                     sig = norm2(x(:, p) - x(:, q))
                     d = dot_product(dS(:, p), dS(:, q))
@@ -497,8 +515,8 @@ module frldm_mod
                 end do
             end do
             !$omp end parallel do
-            S1 = 4.0_dp * S1
-            S3 = 4.0_dp * S3
+            S1 = merge(8.0_dp, 4.0_dp, zsym) * S1
+            S3 = merge(8.0_dp, 4.0_dp, zsym) * S3
         end subroutine surface_sums
 
 end module frldm_mod
