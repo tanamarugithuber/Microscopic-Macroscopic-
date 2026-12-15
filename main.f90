@@ -73,7 +73,7 @@ program main
     use frldm_mod, only: frldm_variables, M_H, M_n
     use micro_constant_mod, only: microscopic_variables
     use shell_bcs_mod, only: shell_bcs_result, shell_bcs_calculation, nucleon_correction
-    use zero_point_mod, only: zero_eps2, zero_gamma, stiffness_fit
+    use zero_point_mod, only: B_eps2_irr, B_gamma_irr, stiffness_fit, zero_point_energy
 
     implicit none
     integer, parameter :: dp = real64
@@ -540,8 +540,15 @@ contains
         ! E_zp = E_0,eps2 + E_0,gamma at the shape (eps2, gamma_deg, eps3, eps4, eps6), FRDM2012 Sec. 2.11.
         ! E_pot at lambda_gs + k h (k = -3..3, h = 0.05 for eps2, 5 deg for gamma), other
         ! deformations fixed; C from the least-squares parabola (zero_point_mod).
-        ! eps2 < 0.17: E_0,gamma = E_0,eps2 (the gamma curvature is not computed).
-        ! Triaxial ground states (interpolation of the inertia, Sec. 2.11) are not treated.
+        ! |eps2| < 0.17: E_0,gamma = E_0,eps2 (the gamma curvature is not computed). FRDM2012 writes
+        ! "eps2 < 0.17"; the reason given (near the sphere Delta E_gamma is hard to compute) means
+        ! |eps2|, and the signed reading skips gamma for every oblate nucleus (+0.39 MeV mean
+        ! deviation of E_mac + E_zp from the table for eps2 <= -0.17, +0.30 with |eps2|).
+        ! With gamma_corr and an axially asymmetric minimum below the axial ground state
+        ! (dE_gamma < 0), the scans are centred at that minimum (eps2_tri, gamma_tri, eps4_tri,
+        ! eps3 = eps6 = 0), as FRDM2012 does for its triaxial ground states, and the inertias
+        ! are interpolated linearly in gamma between the prolate (gamma = 0) and oblate
+        ! (gamma = 60 deg, = -eps2 at gamma = 0) axis values (FRDM2012 gives no formula).
         ! The shape is not a minimum when the fitted stiffness C <= 0 (light, soft nuclei):
         ! then E_0,eps2 = 0, or E_0,gamma = E_0,eps2 as for eps2 < 0.17, with a warning.
         ! E_mac and E_s+p of the ground state are taken from the last call of calculate
@@ -551,16 +558,18 @@ contains
         ! 【手順】1. eps2 を +-0.05, +-0.10, +-0.15 ずらした 6 点で E_pot を計算 (他の変形は固定).
         !         2. 基底状態の e_gs と合わせた 7 点から zero_eps2 で E_0,eps2.
         !         3. eps2 >= 0.17 なら gamma を +-5, +-10, +-15 度ずらして同様に E_0,gamma.
-        !            eps2 < 0.17 なら E_0,gamma = E_0,eps2 (FRDM2012 2.11 節).
+        !            |eps2| < 0.17 なら E_0,gamma = E_0,eps2 (FRDM2012 2.11 節. 論文の字面は eps2 < 0.17 だが,
+        !            理由 (球に近いと求めにくい) から絶対値と読む).
+        !         gamma_corr で軸非対称の極小のほうが低ければ (dE_gamma < 0), その極小のまわりでずらす.
+        !         慣性は gamma について長楕円軸 (gamma = 0) と扁平軸 (60 度) の値を線形に補間する.
         ! かたさ C <= 0 (その方向で極小になっていない. 軽くやわらかい核で起こる) のときは止めずに
         ! 警告を出し, eps2 方向は E_0,eps2 = 0, gamma 方向は E_0,gamma = E_0,eps2 とする.
         ! 基底状態の E_mac, E_s+p は, ずらした形の計算で上書きされる前に控えておく.
         real(dp), intent(in) :: e_gs
         real(dp), parameter :: h_eps = 0.05_dp, h_gam_deg = 5.0_dp, eps2_gamma_min = 0.17_dp
         type(nucleus_property) :: nuc
-        type(zero_eps2) :: zp_eps2
-        type(zero_gamma) :: zp_gamma
         real(dp) :: E7(7), e0_eps2, e0_gamma, e_mac_gs, e_sp_gs
+        real(dp) :: c2, cg, c3, c4, c6, ec, w, B_e2, B_g
         real(dp), intent(out) :: E_bind, B_A, M_th, E_zp
         integer :: k
 
@@ -572,28 +581,53 @@ contains
         nuc%semi1 = nuc%R0 * (Z + N)**(1.0_dp / 3.0_dp)
         call nuc%calculate_fundamental_properties()
 
-        E7(4) = e_gs
+        ! centre of the scans: the axially symmetric ground state, or with gamma_corr the lower
+        ! axially asymmetric minimum (eps2_tri, eps4_tri, gamma_tri), eps3 = eps6 = 0 (Sec. 2.11)
+        if (gamma_corr .and. dE_gamma < 0.0_dp) then
+            c2 = eps2_tri
+            cg = gamma_tri
+            c3 = 0.0_dp
+            c4 = eps4_tri
+            c6 = 0.0_dp
+            call calculate(c2, cg, c3, c4, c6, .false., ec)
+            print '(a, 2f8.3, f8.2)', " --- zero-point energy at the axially asymmetric minimum eps2, eps4, gamma = ", &
+                  c2, c4, cg
+        else
+            c2 = eps2
+            cg = gamma_deg
+            c3 = eps3
+            c4 = eps4
+            c6 = eps6
+            ec = e_gs
+        end if
+        ! inertia: linear in gamma between the prolate (gamma = 0) and oblate (gamma = 60 deg, the
+        ! same shape as -eps2 at gamma = 0) axis values; FRDM2012 interpolates but gives no formula
+        w = min(1.0_dp, max(0.0_dp, abs(cg) / 60.0_dp))
+        B_e2 = (1.0_dp - w) * B_eps2_irr(nuc, c2) + w * B_eps2_irr(nuc, -c2)
+        B_g = (1.0_dp - w) * B_gamma_irr(nuc, c2) + w * B_gamma_irr(nuc, -c2)
+
+        E7(4) = ec
         do k = -3, 3
-            if (k /= 0) call calculate(eps2 + k * h_eps, gamma_deg, eps3, eps4, eps6, .false., E7(k + 4))
+            if (k /= 0) call calculate(c2 + k * h_eps, cg, c3, c4, c6, .false., E7(k + 4))
         end do
         print '(a)', " --- zero-point energy (Sec. 2.11) [MeV]"
         print '(a, 7f10.4)', "   E_pot(eps2 - 0.15 .. eps2 + 0.15)     : ", E7
         if (stiffness_fit(E7, h_eps) > 0.0_dp) then
-            call zp_eps2%cal_energy(nuc, eps2, h_eps, E7, e0_eps2)
+            e0_eps2 = zero_point_energy(stiffness_fit(E7, h_eps), B_e2)
         else
             print '(a)', "   warning: C_eps2 <= 0, the shape is not a minimum in eps2; E_0,eps2 = 0"
             e0_eps2 = 0.0_dp
         end if
 
-        if (eps2 < eps2_gamma_min) then
+        if (abs(c2) < eps2_gamma_min) then
             e0_gamma = e0_eps2
         else
             do k = -3, 3
-                if (k /= 0) call calculate(eps2, gamma_deg + k * h_gam_deg, eps3, eps4, eps6, .false., E7(k + 4))
+                if (k /= 0) call calculate(c2, cg + k * h_gam_deg, c3, c4, c6, .false., E7(k + 4))
             end do
             print '(a, 7f10.4)', "   E_pot(gamma - 15 .. gamma + 15 deg)   : ", E7
             if (stiffness_fit(E7, h_gam_deg * pi / 180.0_dp) > 0.0_dp) then
-                call zp_gamma%cal_energy(nuc, eps2, h_gam_deg * pi / 180.0_dp, E7, e0_gamma)
+                e0_gamma = zero_point_energy(stiffness_fit(E7, h_gam_deg * pi / 180.0_dp), B_g)
             else
                 print '(a)', "   warning: C_gamma <= 0, the shape is not a minimum in gamma; E_0,gamma = E_0,eps2"
                 e0_gamma = e0_eps2
@@ -605,8 +639,8 @@ contains
         E_bind = M_H * Z + M_n * N - M_th
         B_A = E_bind / (Z + N)
         print '(a, f12.4)', "   E_0,eps2              : ", e0_eps2
-        if (eps2 < eps2_gamma_min) then
-            print '(a, f12.4, a)', "   E_0,gamma             : ", e0_gamma, "   (= E_0,eps2, eps2 < 0.17)"
+        if (abs(c2) < eps2_gamma_min) then
+            print '(a, f12.4, a)', "   E_0,gamma             : ", e0_gamma, "   (= E_0,eps2, |eps2| < 0.17)"
         else
             print '(a, f12.4)', "   E_0,gamma             : ", e0_gamma
         end if
