@@ -12,7 +12,7 @@ R = []
 for l in open(res):
     if l.startswith('#'): continue
     v = l.split(); k = (int(v[0]), int(v[1])); t = T[k]
-    R.append((k[0], k[1], float(v[8]), float(v[10]), S[k], t['Esp'], t['Emic'], t['Mfl'], t['Mexp'], t['sexp']))
+    R.append((k[0], k[1], float(v[8]), float(v[10]), S[k], t['Esp'], t['Emic'], t['Mfl'], t['Mexp'], t['sexp'], float(v[7]) + float(v[9])))
 d = np.array(R); Z, N = d[:,0].astype(int), d[:,1].astype(int); A = Z+N
 Esp, Mth, Emsph, Esp_t, Emic_t, Mfl, Mexp, sexp = (d[:,i] for i in range(2,10))
 def ml_error(e, s_exp, mu_free=True, it=200):
@@ -70,6 +70,10 @@ fig(e, r'$E_\mathrm{mic}$(this code) $-$ $E_\mathrm{mic}^\mathrm{FL}$(FRDM2012) 
 e = Emsph - (Mfl - Emic_t)
 fig(e, r'$E_\mathrm{mac}^\mathrm{sph}$(this code) $-$ $(M_\mathrm{th}^\mathrm{FL}-E_\mathrm{mic}^\mathrm{FL})$ [MeV]',
     r'Spherical macroscopic energy (%d nuclei, rms %.3f MeV, w/o odd-odd N=Z)' % (m.sum(), rms(e[m])), 'dEmacsph_vs_A.png', off1)
+Emz = d[:,10]                            # E_mac(deformed) + E_zp of this code
+e = Emz - (Mfl - Esp_t)                  # table: M_th^FL - E_s+p
+fig(e, r'$(E_\mathrm{mac}+E_\mathrm{zp})$(this code) $-$ $(M_\mathrm{th}^\mathrm{FL}-E_\mathrm{s+p})$ [MeV]',
+    r'Macroscopic + zero-point energy (%d nuclei, rms %.3f MeV, w/o odd-odd N=Z)' % (m.sum(), rms(e[m])), 'dEmaczp_vs_A.png', off1)
 f, ax = plt.subplots(figsize=(8,5.5))
 sc = ax.scatter(N, Z, c=Mth-Mfl, cmap='coolwarm', vmin=-1, vmax=1, s=10, marker='s')
 f.colorbar(sc, label=r'$M_\mathrm{th}-M_\mathrm{th}^\mathrm{FL}$ [MeV]')
