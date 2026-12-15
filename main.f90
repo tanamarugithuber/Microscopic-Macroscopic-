@@ -48,6 +48,8 @@ program main
     !   d_gamma_deg          : final gamma step of that search in degree (default 2.5, as FRDM2012;
     !                          the first step is d_gamma_deg * d_eps_start / d_eps)
     !   zpe                  : add the zero-point energy (6 or 12 more shapes)
+    !   wigner_odd_nz        : add the Wigner term W/A for odd-odd N = Z nuclei as in Eq. (62)
+    !                          (default .true.; the FRDM2012 table M_th^FL agrees with .false.)
     !---------------------------
     ! 【日本語での説明】
     ! 1 つの原子核について FRLDM + 殻補正 + 対補正の質量を計算する.
@@ -96,12 +98,15 @@ program main
     !                 その差 dE_gamma (< 0) を E_s+p と M_th に足す. 出力する形は軸対称のまま (表と同じ).
     !   d_gamma_deg : そのときの gamma の最後の刻み [度] (既定 2.5, FRDM2012 と同じ)
     !   zpe         : 零点エネルギーを足すか (形状を 6 点または 12 点余分に計算する)
+    !   wigner_odd_nz : Z と N が奇数で等しい核に Wigner 項 W/A を足すか (式 62, 既定 .true.).
+    !                 FRDM2012 の表の M_th^FL は .false. の値に合う (差はちょうど W/A).
     integer :: Z = 82, N = 126, n_gh = 44, n_times = 3, n_gh_search = 0
     real(dp) :: eps2 = 0.0_dp, gamma_deg = 0.0_dp, eps4 = 0.0_dp, eps6 = 0.0_dp, h = 0.5_dp
     real(dp) :: eps1 = 0.0_dp, eps3 = 0.0_dp
     character(8) :: pairing = 'LN'
     logical :: use_grid = .false., search = .false., zpe = .true.
     logical :: make_table = .false., gamma_corr = .false.
+    logical :: wigner_odd_nz = .true.
     ! data_table の作成 
     integer :: t1, t2, t_rate, t_max, diff
     character(8) :: search_method = 'pattern'
@@ -114,7 +119,7 @@ program main
     namelist /frldm_input/ Z, N, eps2, gamma_deg, eps3, eps4, eps6, pairing, n_gh, use_grid, h, n_times, &
                            search, search_method, eps2_min, eps2_max, d_eps2, eps4_min, eps4_max, d_eps4, &
                            eps3_max, eps6_min, eps6_max, d_eps, d_eps_start, n_gh_search, zpe, make_table, &
-                           gamma_corr, d_gamma_deg
+                           gamma_corr, d_gamma_deg, wigner_odd_nz
 
     character(256) :: file_name
     logical :: exists
@@ -146,6 +151,9 @@ program main
     else
         print '(a, a, a)', " input: ", trim(file_name), " not found, defaults used"
     end if
+
+    frldm%wigner_odd_nz = wigner_odd_nz
+    if (.not. wigner_odd_nz) print '(a)', " wigner_odd_nz = .false.: no W/A term for odd-odd N = Z"
 
     if (search) then
         n_gh_final = n_gh

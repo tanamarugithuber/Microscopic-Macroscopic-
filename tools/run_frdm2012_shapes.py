@@ -65,9 +65,9 @@ def run_one(r, args):
         f.write("  Z = %d, N = %d,\n" % (r["Z"], r["N"]))
         f.write("  eps2 = %.2f, gamma_deg = 0.0, eps3 = %.2f, eps4 = %.2f, eps6 = %.2f,\n"
                 % (r["eps2"], r["eps3"], r["eps4"], r["eps6"]))
-        f.write("  pairing = '%s', n_gh = %d, zpe = %s, gamma_corr = %s\n/\n"
+        f.write("  pairing = '%s', n_gh = %d, zpe = %s, gamma_corr = %s, wigner_odd_nz = %s\n/\n"
                 % (args.pairing, args.n_gh, ".true." if args.zpe else ".false.",
-                   ".true." if args.gamma_corr else ".false."))
+                   ".true." if args.gamma_corr else ".false.", ".true." if args.wigner_odd_nz else ".false."))
     env = dict(os.environ, OMP_NUM_THREADS=str(args.threads))
     p = subprocess.run([args.exe, name + ".nml"], cwd=args.workdir, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -111,6 +111,8 @@ def main():
     ap.add_argument("--list", help="file with one 'Z N' per line; only these nuclei are computed")
     ap.add_argument("--measured", action="store_true", help="only nuclei with a measured mass")
     ap.add_argument("--no-zpe", dest="zpe", action="store_false", help="without the zero-point energy")
+    ap.add_argument("--no-wigner-odd-nz", dest="wigner_odd_nz", action="store_false",
+                    help="without the Wigner term W/A for odd-odd N = Z (as the FRDM2012 table)")
     ap.add_argument("--gamma-corr", dest="gamma_corr", action="store_true",
                     help="add the axial-asymmetry correction dE_gamma (FRDM2012 Sec. 3, steps 2 and 4)")
     ap.add_argument("--pairing", default="LN")

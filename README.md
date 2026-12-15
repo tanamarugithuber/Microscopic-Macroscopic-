@@ -51,7 +51,8 @@ bash build.sh        # FFTW3 と LAPACK が必要
   d_eps2 = 0.05, d_eps4 = 0.04,       ! 'grid' の刻み
   gamma_corr = .false.,    ! 軸非対称の補正 dE_gamma（FRDM2012 3 章の手順 2, 4）
   d_gamma_deg = 2.5,       ! そのときの γ の刻み [度]
-  zpe = .true.             ! 零点エネルギーを足す
+  zpe = .true.,            ! 零点エネルギーを足す
+  wigner_odd_nz = .true.   ! Z = N が奇数の核に Wigner 項 W/A を足す（式 62）
 /
 ```
 
@@ -71,6 +72,7 @@ python3 tools/run_frdm2012_shapes.py --zmin 78 --zmax 78 --gamma-corr --jobs 1 -
 - 結果は data/frldm_at_frdm2012_shapes.dat（`--out` で変更）に 1 行 1 核で追記されます．列は Z, N, A, ε2, ε3, ε4, ε6, E_mac, E_s+p, E_zp, M_th（本コード），M_th^FL（表），M_th（FRDM2012），M_exp，M_th − M_th^FL，M_exp − M_th，flags です．
 - flags は，LN の解がなく BCS を使った（`LN->BCS`），零点エネルギーのかたさが負（`C_eps2<=0`，`C_gamma<=0`），main が異常終了した（`failed`）のしるしです．
 - `--gamma-corr` を付けると，main に `gamma_corr = .true.` を渡して軸非対称の補正 dE_gamma も足します．E_s+p と M_th は dE_gamma 込みになり（表の E_s+p と同じ扱い），dE_gamma が 0 でなければ flags に `dE_gamma=-0.301` のように書きます．
+- `--no-wigner-odd-nz` を付けると，main に `wigner_odd_nz = .false.` を渡し，Z と N が奇数で等しい核の Wigner 項 W/A を外します．FRDM2012 の論文の式 (62) にはこの項がありますが，表の M_th^FL はこの項なしの値に合います（差はちょうど W/A，W = 30 MeV）．
 - 入力ファイルと main の出力は `--workdir`（既定 runs_frdm2012/）に残ります．結果ファイルにすでにある核は飛ばすので，途中で止めても同じコマンドで続きから計算できます．
 - `--jobs` 個の核を同時に計算し，各核は `--threads`（既定 1）スレッドです．零点エネルギーありで 1 核あたり 7〜13 形を計算します．
 
