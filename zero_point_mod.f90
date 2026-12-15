@@ -58,7 +58,7 @@ module zero_point_mod
             procedure :: cal_energy => calculate_E_0_gamma
     end type zero_gamma
 
-    public :: B_eps2_irr, B_gamma_irr, stiffness_fit
+    public :: B_eps2_irr, B_gamma_irr, stiffness_fit, zero_point_energy
 
     contains
 
