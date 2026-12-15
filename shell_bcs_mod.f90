@@ -51,7 +51,7 @@ module shell_bcs_mod
     use iso_fortran_env, only: real64
     use constant_mod, only: pi, e2
     use nucleus_mod, only: nucleus_property
-    use ho_basis_mod, only: ho_basis_type, frequencies_from_eps_gamma, so_strength, eigenvalues_hamiltonian
+    use ho_basis_mod, only: ho_basis_type, frequencies_from_eps_gamma, so_strength
     use potential_gh_mod, only: ellipsoid_shape, epsilon_shape, epsilon_shape_from, surface_quadrature, &
                                 gauss_legendre
     use micro_constant_mod, only: microscopic_variables, a_pot, N_bas, mi_p, C_s, r_mic, mi_r_mac
@@ -156,8 +156,9 @@ module shell_bcs_mod
             yg = basis%b(2) * basis%xi
             zg = basis%b(3) * basis%xi
             allocate(Y(ngh, ngh, ngh), dYx(ngh, ngh, ngh), dYy(ngh, ngh, ngh), dYz(ngh, ngh, ngh), C(ngh, ngh, ngh))
-            ! the octant filling needs the z reflection, which eps3 /= 0 breaks
-            call q%on_grid(xg, yg, zg, Y, dYx, dYy, dYz, C, nucleus%epsilon3 == 0.0_dp)
+            ! the octant filling needs the z reflection, which eps3 /= 0 breaks; the x and y
+            ! reflections hold for all shapes (quarter filling)
+            call q%on_grid(xg, yg, zg, Y, dYx, dYy, dYz, C, nucleus%epsilon3 == 0.0_dp, xy_mirror=.true.)
 
             !---------------------------
             ! single-particle spectra
@@ -170,12 +171,12 @@ module shell_bcs_mod
             call basis%potential_matrix(-mv%V_n * Y, Vm)
             call basis%spin_orbit_matrices_by_parts(-mv%V_n * Y, Axy, Ayz, Azx)
             call basis%build_hamiltonian(T, Vm, Axy, Ayz, Azx, so_strength(mv%lambda_n), H)
-            call eigenvalues_hamiltonian(H, res%neutron%e)
+            call basis%eigenvalues_d2h(H, nucleus%epsilon3 == 0.0_dp, res%neutron%e)
 
             call basis%potential_matrix(-mv%V_p * Y + mv%e_rho_c * C, Vm)
             call basis%spin_orbit_matrices_by_parts(-mv%V_p * Y, Axy, Ayz, Azx)
             call basis%build_hamiltonian(T, Vm, Axy, Ayz, Azx, so_strength(mv%lambda_p), H)
-            call eigenvalues_hamiltonian(H, res%proton%e)
+            call basis%eigenvalues_d2h(H, nucleus%epsilon3 == 0.0_dp, res%proton%e)
 
             !---------------------------
             ! Strutinsky and pairing
