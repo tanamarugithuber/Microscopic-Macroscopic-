@@ -80,6 +80,8 @@ module frldm_mod
 
         real(dp) :: B_w
         logical :: verbose = .true.    ! print the terms in calculate_frldm_energy
+        logical :: wigner_odd_nz = .true.  ! add W/A for odd-odd N = Z (Eq. 62); .false. reproduces the table
+                                           ! (Z, N 奇数で等しい核の Wigner 項 W/A を足すか. 表の値は .false. に合う)
         real(dp) :: E_frldm            ! MeV, macroscopic contribution to the mass excess
         ! terms of Eq. (62), MeV
         ! 式 (62) の各項 [MeV]:
@@ -366,7 +368,7 @@ module frldm_mod
             this%E_pff = this%f_kfrp * Z**2 / A
             this%E_ca = -c_a * (N - Z)
             this%E_W = Wigner * abs(this%I_n) * this%B_w
-            if (nucleus%N == nucleus%Z .and. mod(nucleus%N, 2) == 1) this%E_W = this%E_W + Wigner / A
+            if (this%wigner_odd_nz .and. nucleus%N == nucleus%Z .and. mod(nucleus%N, 2) == 1) this%E_W = this%E_W + Wigner / A
             if (mod(nucleus%N, 2) == 1 .and. mod(nucleus%Z, 2) == 1) then
                 this%E_pair = this%delta_n_ave + this%delta_p_ave - this%delta_pn_ave
             else if (mod(nucleus%N, 2) == 1) then
