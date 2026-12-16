@@ -4,6 +4,58 @@
 
 このプロジェクトは、原子核物理学におけるFRLDM+Shell+BCSを解くためのプログラム群です．
 
+## 実行環境
+
+### 想定している環境
+
+ふだんの開発・計算は **Windows 上の WSL（Windows Subsystem for Linux）で動く Ubuntu 24.04.4 LTS（noble）** で行っています．WSL の Ubuntu の中では，下の「必要なもの」の apt コマンドでそのままビルド・実行できます．
+
+WSL で使うときの注意：
+
+- ソースと計算結果は WSL 側のファイルシステム（例：`~/Microscopic-Macroscopic-`）に置いてください．`/mnt/c/...`（Windows 側）に置くとファイルの読み書きがかなり遅くなります．
+- `OMP_NUM_THREADS` や `--jobs` は，WSL から見えるコア数（`nproc` で確認）以下にしてください．
+- WSL が使えるメモリは Windows 側の設定（`.wslconfig`）で決まります．1 形あたり約 40 MB なので，並列数が多くても通常は足ります．
+- 自分の環境のバージョンは `lsb_release -a`，`gfortran --version` で確認できます．
+
+### 動作を確認した環境
+
+README の計算結果（FRDM2012 との比較など）は，次の Ubuntu 環境（WSL と同じ Ubuntu 24.04，同じパッケージ）で計算しました（2026 年 12 月）．
+
+| 項目 | バージョンなど |
+|---|---|
+| OS | Ubuntu 24.04.5 LTS（x86_64） |
+| CPU / メモリ | Intel Xeon 2.30 GHz，4 コア（1 コア 1 スレッド），メモリ 15 GB |
+| Fortran コンパイラ | GNU Fortran (gfortran) 13.3.0，オプション `-O2 -fopenmp`（build.sh） |
+| LAPACK / BLAS | 3.12.0（Ubuntu の liblapack-dev，libblas-dev） |
+| FFTW | 3.3.10（libfftw3-dev） |
+| Python（tools/ の補助スクリプト） | 3.13，NumPy 2.5，Matplotlib 3.11 |
+| PDF からの表の読み取り | pdftotext（poppler-utils 24.02） |
+
+### 必要なもの
+
+- Fortran 2008 と OpenMP に対応したコンパイラ（gfortran 13 で確認．型束縛手続き，抽象型，`select type` を使います）
+- LAPACK と BLAS（対角化に dstev, zheev などを使います）
+- FFTW3 の Fortran 2003 インターフェース（fftw3.f03．検算用の格子 + Hockney 法でだけ使いますが，build.sh ではリンクします）
+- Python 3：tools/run_frdm2012_shapes.py（まとめ計算）は標準ライブラリだけで動きます．図を作るスクリプトには NumPy と Matplotlib，tools/parse_frdm2012_table.py には pdftotext が必要です．
+
+Ubuntu / Debian では次のコマンドでそろいます．
+
+```bash
+sudo apt-get update
+sudo apt-get install gfortran liblapack-dev libblas-dev libfftw3-dev poppler-utils
+pip install numpy matplotlib      # 図を作るときだけ
+bash build.sh
+```
+
+Fedora，macOS（Homebrew），Windows（MSYS2）でのパッケージ名は build.sh のエラーメッセージに書いてあります．これらの環境での動作はまだ確認していません．Windows 用に execute.bat（`OMP_NUM_THREADS=4` で main.exe を実行）と delete.bat があります．
+
+### スレッド数・計算時間・メモリ
+
+- OpenMP のスレッド数は環境変数 `OMP_NUM_THREADS` で決めます（build.sh と execute.bat は 4）．
+- 上の環境で，1 つの形の計算は ²⁰⁸Pb（球形）で約 1.6 秒，変形核で約 3〜4 秒（4 スレッド，ε3 = 0）です．メモリは約 40 MB です．
+- 零点エネルギーありでは 1 核あたり 7〜13 形，`gamma_corr` を加えるとさらに 100〜300 形を計算します．1 スレッドで 1 核 20〜40 分です．
+- 多くの核をまとめて計算するときは，1 核 1 スレッドで核を並列に走らせるのが効率的です（`tools/run_frdm2012_shapes.py --jobs 4 --threads 1`）．`gamma_corr` ありの 150 核は，4 コアで約 14 時間でした．
+
 ## オブジェクト指向プログラミングに慣れていない人向け
 
 このコードは Fortran のオブジェクト指向の書き方（派生型，型束縛手続き `call frldm%calculate_frldm_energy(...)` など）を使っています．慣れていない人は，先に解説書を読んでください．
@@ -453,4 +505,4 @@ gfortran -O2 constant_mod.f90 nucleus_mod.f90 micro_constant_mod.f90 zero_point_
 * 2026/10/24: [README に ε3 と零点エネルギーの説明を追加，(ε2, ε3, ε4, ε6) のパターン探索]
 * 2026/10/29: [FRDM2012 の表 (data/frdm2012_table.dat) と表の形でのまとめ計算 (tools/run_frdm2012_shapes.py)]
 * 2026/12/15: [軸非対称の補正 gamma_corr，wigner_odd_nz，D2h などの対称性による高速化，零点エネルギーの |ε2| 規則と三軸極小での計算]
-* 2026/12/16: [150 核（γ 補正込み）の比較結果，対の窓と慣性の補間の説明，FRDM2012 の章番号の訂正]
+* 2026/12/16: [150 核（γ 補正込み）の比較結果，対の窓と慣性の補間の説明，FRDM2012 の章番号の訂正，実行環境の節を追加]
