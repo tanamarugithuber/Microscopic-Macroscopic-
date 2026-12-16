@@ -8,7 +8,7 @@
 
 ### 想定している環境
 
-ふだんの開発・計算は **Windows 上の WSL（Windows Subsystem for Linux）で動く Ubuntu** で行っています．WSL の Ubuntu の中では，下の「必要なもの」の apt コマンドでそのままビルド・実行できます．
+ふだんの開発・計算は **Windows 上の WSL（Windows Subsystem for Linux）で動く Ubuntu 24.04.4 LTS（noble）** で行っています．WSL の Ubuntu の中では，下の「必要なもの」の apt コマンドでそのままビルド・実行できます．
 
 WSL で使うときの注意：
 
