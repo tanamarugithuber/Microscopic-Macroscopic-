@@ -10,10 +10,18 @@
 
 ふだんの開発・計算は **Windows 上の WSL（Windows Subsystem for Linux）で動く Ubuntu 24.04.4 LTS（noble）** で行っています．WSL の Ubuntu の中では，下の「必要なもの」の apt コマンドでそのままビルド・実行できます．
 
+| 項目 | 内容 |
+|---|---|
+| OS | Ubuntu 24.04.4 LTS（noble），WSL（ハイパーバイザ：Microsoft） |
+| CPU | 11th Gen Intel Core i7-1165G7 @ 2.80 GHz（x86_64，4 コア 8 スレッド，AVX2 / AVX-512 対応） |
+| キャッシュ | L1d 192 KiB，L1i 128 KiB，L2 5 MiB，L3 12 MiB |
+
+この CPU は 4 コアにハイパースレッディングで 8 スレッドなので，`nproc` は 8 になります．計算が中心のこのコードでは，並列数（`OMP_NUM_THREADS` × `--jobs`）は物理コア数の 4 までにするのがおすすめです．8 にしても速さはあまり変わりません．
+
 WSL で使うときの注意：
 
 - ソースと計算結果は WSL 側のファイルシステム（例：`~/Microscopic-Macroscopic-`）に置いてください．`/mnt/c/...`（Windows 側）に置くとファイルの読み書きがかなり遅くなります．
-- `OMP_NUM_THREADS` や `--jobs` は，WSL から見えるコア数（`nproc` で確認）以下にしてください．
+- `OMP_NUM_THREADS` や `--jobs` は，WSL から見えるコア数（`nproc` で確認）以下にしてください．ハイパースレッディングのある CPU では物理コア数（`lscpu` の「ソケットあたりのコア数」）を目安にしてください．
 - WSL が使えるメモリは Windows 側の設定（`.wslconfig`）で決まります．1 形あたり約 40 MB なので，並列数が多くても通常は足ります．
 - 自分の環境のバージョンは `lsb_release -a`，`gfortran --version` で確認できます．
 
