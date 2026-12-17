@@ -25,6 +25,9 @@ module shell_bcs_mod
     !    r_mac B_s / N^(1/3) of the macroscopic energy (Eqs. 63, 64).
     !    Pairing window (Moller-Nix Sec. 2.5): N2 = last bound level or last level within
     !    5 MeV above the Fermi level, whichever is higher; the same number of levels below.
+    !    At least pair_window_min levels are taken above (and below) the Fermi level
+    !    (module variable, default 1 = the rule above; 3 reproduces the FRDM2012 E_s+p of
+    !    56Ni and 100Sn, whose proton windows otherwise hold only 2 and 1 levels per side).
     !    Odd particle numbers: no blocking, quasi-particle energy of the odd level added.
     !
     ! Each eigenvalue of the 2 n_states x 2 n_states Hamiltonian holds one nucleon;
@@ -91,6 +94,11 @@ module shell_bcs_mod
         real(dp) :: e_pair = 0.0_dp         ! MeV, neutron + proton pairing correction
         real(dp) :: e_micro = 0.0_dp        ! MeV, e_shell + e_pair
     end type shell_bcs_result
+
+    ! minimum number of doubly degenerate levels above k_F (and the same below) in the
+    ! pairing window; main sets it from the namelist variable pair_nmin.
+    ! 対相関の窓でフェルミ面の上 (と下) に最低限とる準位数. 既定 1 は従来の決め方と同じ.
+    integer, public :: pair_window_min = 1
 
     public :: shell_bcs_calculation
     public :: strutinsky_correction
@@ -379,12 +387,15 @@ module shell_bcs_mod
             !---------------------------
             ! doubly degenerate levels ek(k) = mean of the Kramers pair (2k-1, 2k)
             ! window (Moller-Nix Sec. 2.5): N2 = last bound level or last level within 5 MeV
-            ! above the Fermi level, whichever is higher; the same number of levels below.
+            ! above the Fermi level, whichever is higher, but at least pair_window_min levels
+            ! above kF; the same number of levels below.
             ! nk: sharp occupation (2, 1, 0), n_int: nucleons in the window (Eq. 94)
             !---------------------------
             ! 【日本語】
             ! 【目的】二重縮退準位 ek と対相関の窓 N1..N2, 各準位の鋭い占有数 nk を決める.
             ! ek(k) は時間反転の対 (2k-1, 2k) の平均. n_int は窓内の核子数 (式 94).
+            ! フェルミ面の上に最低 pair_window_min 準位をとる (閉殻で殻のギャップが 5 MeV を超え,
+            ! フェルミ面が 0 MeV に近い陽子 (56Ni, 100Sn など) では, そうしないと窓が上下 1〜2 準位になる).
             implicit none
             real(dp), intent(in) :: e(:)
             integer, intent(in) :: n_part
@@ -403,7 +414,7 @@ module shell_bcs_mod
             do k = kF, nlev
                 if (ek(k) < 0.0_dp .or. ek(k) <= ek(kF) + 5.0_dp) N2 = k
             end do
-            N2 = max(N2, kF + 1)
+            N2 = max(N2, kF + max(1, pair_window_min))
             N1 = max(1, kF - (N2 - kF) + 1)
             if (N2 > nlev) stop "pairing_window: pairing window exceeds the basis"
             allocate(nk(N1:N2))
