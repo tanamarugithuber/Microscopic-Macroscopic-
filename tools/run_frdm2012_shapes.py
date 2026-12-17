@@ -65,9 +65,10 @@ def run_one(r, args):
         f.write("  Z = %d, N = %d,\n" % (r["Z"], r["N"]))
         f.write("  eps2 = %.2f, gamma_deg = 0.0, eps3 = %.2f, eps4 = %.2f, eps6 = %.2f,\n"
                 % (r["eps2"], r["eps3"], r["eps4"], r["eps6"]))
-        f.write("  pairing = '%s', n_gh = %d, zpe = %s, gamma_corr = %s, wigner_odd_nz = %s\n/\n"
+        f.write("  pairing = '%s', n_gh = %d, zpe = %s, gamma_corr = %s, wigner_odd_nz = %s,\n"
                 % (args.pairing, args.n_gh, ".true." if args.zpe else ".false.",
                    ".true." if args.gamma_corr else ".false.", ".true." if args.wigner_odd_nz else ".false."))
+        f.write("  pair_nmin = %d\n/\n" % args.pair_nmin)
     env = dict(os.environ, OMP_NUM_THREADS=str(args.threads))
     p = subprocess.run([args.exe, name + ".nml"], cwd=args.workdir, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -115,6 +116,9 @@ def main():
                     help="without the Wigner term W/A for odd-odd N = Z (as the FRDM2012 table)")
     ap.add_argument("--gamma-corr", dest="gamma_corr", action="store_true",
                     help="add the axial-asymmetry correction dE_gamma (FRDM2012 Sec. 3, steps 2 and 4)")
+    ap.add_argument("--pair-nmin", dest="pair_nmin", type=int, default=1,
+                    help="minimum levels above and below the Fermi level in the pairing window "
+                         "(default 1 = Moller-Nix rule; 3 reproduces the FRDM2012 E_s+p of 56Ni, 100Sn)")
     ap.add_argument("--pairing", default="LN")
     ap.add_argument("--n_gh", type=int, default=44)
     ap.add_argument("--jobs", type=int, default=4, help="nuclei computed at the same time")
